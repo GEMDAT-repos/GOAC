@@ -13,11 +13,14 @@ from pymatgen.core import Structure
 import warnings
 import re
 import numpy as np
-import math
 import copy
 from pymatgen.io.cif import CifWriter
 import time
 import ABCEwald
+from configuration_counts import (
+    log10_multinomial,
+    total_log10_configuration_count,
+)
 
 def base_label(label):
     """Return the crystallographic site label without the supercell index suffix.
@@ -70,7 +73,7 @@ class Iteration_Problem():
         max_q = 0
         sigma = []
         out = "\n"
-        all_combinations = []
+        site_log10_counts = []
         oxidation_states = {}
         composition = {}
         avg_el_charges = {}
@@ -212,7 +215,6 @@ class Iteration_Problem():
         out += "The desired composition is: " + line + "\n"
         out += "The total charge of the supercell is: " + str(total_charge) + "\n\n"
 
-        inf_site_combinations = False
         placed_amounts = {}
         for label, it_site in self.iterate_sites.items():
             line = "Found iterative site " + label + " with:\n"
@@ -235,21 +237,9 @@ class Iteration_Problem():
                 print("---------------------------------------------------------------------------")
                 print()
                 break
-            try:
-                combinations = np.float128(1)
-                for num_ion in num_ions:
-                    combinations *= np.float128(math.factorial(num_ion))
-                combinations *= np.float128(math.factorial(it_site.num - sum(num_ions)))
-                combinations = np.log10(np.float128(math.factorial(it_site.num)) / combinations)
-                all_combinations.append(combinations)
-                line = "Site has " + str(combinations) + " log10(combinations).\n\n"
-            except ValueError as e:
-                if "Exceeds the limit" in str(e):
-                    all_combinations.append(np.float128(1))
-                    line = "Site has +INF log10(combinations).\n\n"
-                    inf_site_combinations = True
-                else:
-                    raise e
+            log10_count = log10_multinomial(it_site.num, num_ions)
+            site_log10_counts.append(log10_count)
+            line = "Site has " + str(log10_count) + " log10(combinations).\n\n"
             out += line
         out += "\n"
         #for el in placed_amounts.keys():
@@ -261,22 +251,8 @@ class Iteration_Problem():
         #        print()
         #        break
         if not self.occ_error:
-            if not inf_site_combinations:
-                try:
-                    total_combinations = np.float128(1)
-                    for i in range(len(all_combinations)):
-                        total_combinations *= np.power(10, all_combinations[i])
-                    total_combinations = np.log10(total_combinations)
-                    line = "Total log10(configurations) of the problem are: " + str(total_combinations) + ".\n"
-                except ValueError as e:
-                    if "Exceeds the limit" in str(e):
-                        total_combinations = np.float128(1)
-                        line = "Total log10(configurations) of the problem are: +INF.\n"
-                    else:
-                        raise e
-            else:
-                total_combinations = np.float128(1)
-                line = "Total log10(configurations) of the problem are: +INF.\n"
+            total_combinations = total_log10_configuration_count(site_log10_counts)
+            line = "Total log10(configurations) of the problem are: " + str(total_combinations) + ".\n"
             out += line
             self.total_combinations = total_combinations
             self.total_charge = total_charge
